@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the phone so it opens without a connection.
 // Change VERSION whenever the app files change, so phones pick up the update.
-var VERSION = "liftlog-3";
+var VERSION = "liftlog-4";
 var FILES = ["./", "index.html", "styles.css", "app.js", "sample-programme.js", "builtin-programme.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png",
   "fonts/Barlow-400.woff2", "fonts/Barlow-500.woff2", "fonts/Barlow-600.woff2", "fonts/BarlowCondensed-600.woff2", "fonts/BarlowCondensed-700.woff2"];
 self.addEventListener("install", function (e) { e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });

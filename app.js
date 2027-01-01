@@ -15,14 +15,14 @@
   function defaults() {
     return {
       programme: null, isSample: false, logs: {}, active: null,
-      settings: { restMain: 180, restAccessory: 90, sound: true, plates: [20, 15, 10, 5, 2.5, 1.25], platesSet: 2 }
+      settings: { restMain: 180, restAccessory: 90, sound: true, plateCounts: { "25": 0, "20": 6, "15": 4, "10": 2, "5": 4, "2.5": 4, "1.25": 2 }, platesSet: 3 }
     };
   }
   function load() {
     var s = defaults();
     try {
       var raw = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (raw) { for (var k in raw) s[k] = raw[k]; s.settings = Object.assign(defaults().settings, raw.settings || {}); if ((raw.settings || {}).platesSet !== 2) { s.settings.plates = defaults().settings.plates; s.settings.platesSet = 2; } }
+      if (raw) { for (var k in raw) s[k] = raw[k]; s.settings = Object.assign(defaults().settings, raw.settings || {}); if ((raw.settings || {}).platesSet !== 3) { s.settings.plateCounts = defaults().settings.plateCounts; s.settings.platesSet = 3; delete s.settings.plates; } }
     } catch (e) { /* start fresh if storage is unreadable */ }
     var builtin = window.BUILTIN_PROGRAMME || window.SAMPLE_PROGRAMME;
     if (!s.programme && builtin) {
@@ -111,17 +111,31 @@
   }
   function platesPerSide(total) {
     var bar = state.programme ? state.programme.barWeightKg : 20;
-    var left = (total - bar) / 2, used = [];
-    if (left < -1e-6) return null;
-    state.settings.plates.forEach(function (p) { while (left >= p - 1e-6) { used.push(p); left -= p; } });
-    return { plates: used, exact: left < 1e-6 };
+    var target = Math.round((total - bar) / 2 * 100), best = null;
+    if (target < 0) return null;
+    // Sizes in hundredths of a kg, with how many fit on one side of the bar.
+    var sizes = ALL_PLATES.map(function (p) { return { p: p, c: Math.round(p * 100), n: Math.floor((state.settings.plateCounts[p] || 0) / 2) }; });
+    (function search(i, left, used) {
+      if (left === 0) { if (!best || used.length < best.length) best = used.slice(); return; }
+      if (i >= sizes.length || (best && used.length >= best.length)) return;
+      var z = sizes[i], max = Math.min(z.n, Math.floor(left / z.c));
+      for (var k = max; k >= 0; k--) {
+        for (var j = 0; j < k; j++) used.push(z.p);
+        search(i + 1, left - k * z.c, used);
+        used.length -= k;
+      }
+    })(0, target, []);
+    if (best) return { plates: best, exact: true };
+    var near = [], rest = target;
+    sizes.forEach(function (z) { for (var k = 0; k < z.n && rest >= z.c; k++) { near.push(z.p); rest -= z.c; } });
+    return { plates: near, exact: false };
   }
   function barHtml(total, small) {
     var r = platesPerSide(total);
     if (!r) return "";
     var p = r.plates.map(function (v) { return '<span class="plate k' + String(v).replace(".", "_") + '">' + v + "</span>"; }).join("");
     var text = r.plates.length ? "<b>" + r.plates.join(" + ") + "</b> each side" : "Empty bar";
-    if (!r.exact) text += " (closest possible)";
+    if (!r.exact) text += " (closest with your plates, not exact)";
     return '<div class="bar' + (small ? " small" : "") + '" aria-hidden="true"><span class="shaft"></span><span class="collar"></span><span class="sleeve">' + p + '</span><span class="end"></span></div><p class="perside">' + text + "</p>";
   }
   function setSummary(ex) {
@@ -371,8 +385,8 @@
       stepperHtml("restMain", "Rest after main lift sets", state.settings.restMain) +
       stepperHtml("restAccessory", "Rest after accessory sets", state.settings.restAccessory) +
       '<p style="color:var(--dust);font-size:15px;margin-top:8px">A programme can set its own rest per exercise, which overrides these.</p>' +
-      '<div class="field"><h3>Plates you own</h3><p>The bar drawing and the "each side" guide only use the sizes switched on here.</p>' +
-      ALL_PLATES.map(function (p) { var on = state.settings.plates.indexOf(p) >= 0; return '<button class="btn plt' + (on ? " on" : "") + '" data-act="plate" data-p="' + p + '" aria-pressed="' + on + '">' + p + " kg</button>"; }).join("") + "</div>" +
+      '<div class="field"><h3>Plates you own</h3><p>Total number of each size. The loading guide only suggests what these can build.</p>' +
+      ALL_PLATES.map(function (p) { return '<div class="stepper pl"><span>' + p + ' kg</span><button data-act="plate" data-p="' + p + '" data-d="-2" aria-label="Fewer ' + p + ' kg plates">−</button><output>' + (state.settings.plateCounts[p] || 0) + '</output><button data-act="plate" data-p="' + p + '" data-d="2" aria-label="More ' + p + ' kg plates">+</button></div>'; }).join("") + "</div>" +
       '<div class="field"><h3>Rest timer sound</h3><p>Beeps and vibrates when rest ends.</p><button class="btn" data-act="sound">' + (state.settings.sound ? "Sound is on" : "Sound is off") + "</button></div>" +
       '<div class="field"><h3>Backup</h3><p>Your log is stored only on this phone. Save a backup file now and then.</p><button class="btn pri" data-act="backup">Save backup file</button><label class="btn">Restore from backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div>' +
       '<div class="field"><h3>Start again</h3><p>Removes the programme and every logged session from this phone.</p><button class="btn danger" data-act="wipe">Delete everything</button></div>';
@@ -459,8 +473,8 @@
       var key = b.dataset.key; state.settings[key] = Math.min(600, Math.max(15, state.settings[key] + (+b.dataset.d))); save(); render();
     }
     else if (act === "plate") {
-      var pv = parseFloat(b.dataset.p), have = state.settings.plates;
-      state.settings.plates = ALL_PLATES.filter(function (x) { return x === pv ? have.indexOf(x) < 0 : have.indexOf(x) >= 0; });
+      var pc = state.settings.plateCounts;
+      pc[b.dataset.p] = Math.min(20, Math.max(0, (pc[b.dataset.p] || 0) + (+b.dataset.d)));
       save(); render();
     }
     else if (act === "sound") { state.settings.sound = !state.settings.sound; save(); render(); if (state.settings.sound) beep(); }

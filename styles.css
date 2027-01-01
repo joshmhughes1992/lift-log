@@ -183,3 +183,7 @@ textarea{width:100%;min-height:120px;background:var(--mat);color:var(--chalk);bo
 #sheet .feel{display:block;width:100%;text-align:center;padding:16px;margin:8px 0 0;font-family:var(--num);font-weight:700;font-size:24px}
 .btn.plt{opacity:.55;border:2px solid transparent}
 .btn.plt.on{opacity:1;border-color:var(--chalk)}
+.stepper.pl{margin-top:8px}
+.stepper.pl span{width:84px;font-weight:600}
+.stepper.pl output{font-size:30px;min-width:56px}
+.stepper.pl button{width:52px;height:46px}
