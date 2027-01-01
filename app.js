@@ -15,14 +15,14 @@
   function defaults() {
     return {
       programme: null, isSample: false, logs: {}, active: null,
-      settings: { restMain: 180, restAccessory: 90, sound: true, plateCounts: { "25": 0, "20": 6, "15": 4, "10": 2, "5": 4, "2.5": 4, "1.25": 2 }, platesSet: 3 }
+      settings: { restMain: 180, restAccessory: 90, sound: true, plateCounts: { "25": 0, "20": 6, "15": 2, "10": 2, "5": 4, "2.5": 4, "1.25": 2 }, platesSet: 4 }
     };
   }
   function load() {
     var s = defaults();
     try {
       var raw = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (raw) { for (var k in raw) s[k] = raw[k]; s.settings = Object.assign(defaults().settings, raw.settings || {}); if ((raw.settings || {}).platesSet !== 3) { s.settings.plateCounts = defaults().settings.plateCounts; s.settings.platesSet = 3; delete s.settings.plates; } }
+      if (raw) { for (var k in raw) s[k] = raw[k]; s.settings = Object.assign(defaults().settings, raw.settings || {}); if ((raw.settings || {}).platesSet !== 4) { s.settings.plateCounts = defaults().settings.plateCounts; s.settings.platesSet = 4; delete s.settings.plates; } }
     } catch (e) { /* start fresh if storage is unreadable */ }
     var builtin = window.BUILTIN_PROGRAMME || window.SAMPLE_PROGRAMME;
     if (!s.programme && builtin) {
