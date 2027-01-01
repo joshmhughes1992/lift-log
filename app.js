@@ -1,7 +1,7 @@
 "use strict";
 (function () {
   var KEY = "liftlog.v1";
-  var APP_VERSION = 7;
+  var APP_VERSION = 8;
   var LIMITS = { barbellMaxKg: 220, dumbbellMaxKgEach: 40, smallestPlateKg: 1.25 };
   var ALL_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
   var FOCUS_NAMES = { squat: "Squat", bench: "Bench press", deadlift: "Deadlift" };
@@ -15,7 +15,7 @@
 
   function defaults() {
     return {
-      programme: null, isSample: false, logs: {}, active: null,
+      programme: null, isSample: false, logs: {}, active: null, weights: {}, goal: { kg: null, date: null },
       settings: { restMain: 180, restAccessory: 90, sound: true, plateCounts: { "25": 0, "20": 8, "15": 2, "10": 2, "5": 4, "2.5": 4, "1.25": 2 }, platesSet: 5 }
     };
   }
@@ -157,6 +157,79 @@
     clearTimeout(toastT); toastT = setTimeout(function () { t.classList.remove("on"); }, 2600);
   }
 
+  // ---------- bodyweight ----------
+  // Weights and the goal are entered on the phone and stored only there.
+  function dayKey(d) { return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function dayNum(key) { var p = key.split("-"); return Math.round(Date.UTC(+p[0], p[1] - 1, +p[2]) / 86400000); }
+  function niceDay(key) { var p = key.split("-"); return new Date(+p[0], p[1] - 1, +p[2]).toLocaleDateString("en-GB", { day: "numeric", month: "short" }); }
+  function one(v) { return (Math.round(v * 10) / 10).toFixed(1); }
+  function weighIns() { return Object.keys(state.weights).sort().map(function (k) { return { key: k, kg: state.weights[k] }; }); }
+
+  // Straight-line trend over the last 21 days; needs 3 entries spread across at least a week.
+  function trend(list) {
+    if (!list.length) return null;
+    var end = dayNum(list[list.length - 1].key);
+    var pts = list.map(function (w) { return { x: dayNum(w.key) - end, y: w.kg }; }).filter(function (p) { return p.x >= -21; });
+    if (pts.length < 3 || -pts[0].x < 7) return null;
+    var n = pts.length, sx = 0, sy = 0, sxx = 0, sxy = 0;
+    pts.forEach(function (p) { sx += p.x; sy += p.y; sxx += p.x * p.x; sxy += p.x * p.y; });
+    var slope = (n * sxy - sx * sy) / (n * sxx - sx * sx);
+    return { perWeek: slope * 7, perDay: slope, now: (sy - slope * sx) / n };
+  }
+
+  function weightCard() {
+    var list = weighIns(), last = list[list.length - 1], g = state.goal, lines = [], warn = "";
+    var t = trend(list);
+    if (last && g.kg) {
+      var gap = last.kg - g.kg;
+      var left = g.date ? dayNum(g.date) - dayNum(dayKey(new Date())) : null;
+      if (gap <= 0) lines.push("At or under your " + kg(g.kg) + " kg target.");
+      else {
+        var text = one(gap) + " kg to go to " + kg(g.kg) + " kg";
+        if (left > 0) text += ", " + left + (left === 1 ? " day" : " days") + " left";
+        else if (left === 0) text += ", and today is the day";
+        else if (left < 0) text += ". Your target date has passed";
+        lines.push(text + ".");
+        if (left >= 7) lines.push("That needs about " + one(gap / (left / 7)) + " kg a week.");
+        if (left >= 0 && gap / Math.max(left / 7, 1) > 1) warn = "That is faster than is sensible to lose through food. Ask the organiser about moving up a class, or speak to a doctor.";
+      }
+      if (t && left > 0) {
+        var onDay = t.now + t.perDay * (dayNum(g.date) - dayNum(last.key));
+        lines.push(onDay <= g.kg + 0.05 ? "On track at your recent pace." : "Behind: at your recent pace you would be about " + one(onDay) + " kg on the day.");
+      }
+    }
+    if (t) {
+      lines.push("Recent pace: " + (Math.abs(t.perWeek) < 0.1 ? "holding steady." : (t.perWeek < 0 ? "losing " : "gaining ") + one(Math.abs(t.perWeek)) + " kg a week."));
+      if (t.perWeek < -1 && !warn) warn = "Losing more than about 1 kg a week tends to cost strength.";
+    } else if (last) lines.push("Your pace appears after a week of entries.");
+    if (!last) lines.push("Log your weight to start tracking it.");
+    return '<section class="bw"><div class="bwh"><div><h3>Bodyweight</h3>' +
+      (last ? '<p class="bwn">' + one(last.kg) + "<small>kg</small> <span>" + (last.key === dayKey(new Date()) ? "today" : niceDay(last.key)) + "</span></p>" : "") +
+      '</div><button class="btn pri" data-act="bw-open">Log weight</button></div>' +
+      lines.map(function (l) { return "<p>" + l + "</p>"; }).join("") + (warn ? '<p class="bww">' + warn + "</p>" : "") +
+      (g.kg ? "" : '<button class="link" data-tab="settings">Set a target weight and date in Settings</button>') + "</section>";
+  }
+
+  function openWeightSheet() {
+    var list = weighIns(), today = dayKey(new Date());
+    var start = state.weights[today] || (list.length ? list[list.length - 1].kg : "");
+    var sh = $("sheet"); sh.hidden = false;
+    sh.innerHTML = '<div class="panel" role="dialog" aria-label="Log weight"><h3>Log weight</h3><p class="lab">Today, in kg. Weigh at the same time of day if you can.</p>' +
+      '<input class="num" id="bwInput" type="number" inputmode="decimal" step="0.1" min="40" max="250" value="' + start + '" aria-label="Bodyweight in kg">' +
+      '<div class="acts"><button class="btn" data-act="sh-cancel">Cancel</button><button class="btn pri" data-act="bw-save">Save weight</button></div></div>';
+  }
+
+  function goalSettings() {
+    var recent = weighIns().reverse().slice(0, 7);
+    return '<div class="field"><h3>Bodyweight target</h3><p>Stored only on this phone.</p>' +
+      '<label class="lab2">Target weight (kg)<input class="num" id="goalKg" type="number" inputmode="decimal" step="0.5" value="' + (state.goal.kg || "") + '"></label>' +
+      '<label class="lab2">Target date<input class="num" id="goalDate" type="date" value="' + (state.goal.date || "") + '"></label>' +
+      '<button class="btn pri" data-act="goal-save">Save target</button>' +
+      (recent.length ? '<p style="margin-top:10px">Recent entries</p>' + recent.map(function (w) {
+        return '<div class="prow"><span>' + one(w.kg) + " kg</span><div>" + niceDay(w.key) + ' <button class="link" data-act="bw-del" data-key="' + w.key + '">Remove</button></div></div>';
+      }).join("") : "") + "</div>";
+  }
+
   // ---------- session actions ----------
   function startSession(id) {
     state.active = { sessionId: id, startedAt: Date.now(), sets: {}, rest: null };
@@ -214,6 +287,12 @@
         out.push("- " + x.name + ": " + (done.join(", ") || "none done") + (missed ? " (" + missed + " sets not done)" : "") + (changed ? " (differs from plan)" : ""));
       });
     });
+    var w = weighIns().slice(-14);
+    if (w.length) {
+      out.push("");
+      out.push("Bodyweight" + (state.goal.kg ? " (target " + kg(state.goal.kg) + " kg" + (state.goal.date ? " by " + niceDay(state.goal.date) : "") + ")" : "") + ":");
+      out.push(w.map(function (x) { return niceDay(x.key) + " " + one(x.kg); }).join(", "));
+    }
     return out.join("\n");
   }
   function discardSession() {
@@ -292,14 +371,14 @@
   function viewToday() {
     if (!state.programme) return '<div class="empty"><h2>No programme loaded</h2><p>Load a programme file in Settings to see your sessions here.</p></div>';
     var e = picked ? findSession(picked) : nextSession();
-    if (!e) return '<div class="empty"><h2>Programme complete</h2><p>Every session is logged. Load the next programme in Settings, or pick a session in Programme to repeat it.</p></div>';
+    if (!e) return weightCard() + '<div class="empty"><h2>Programme complete</h2><p>Every session is logged. Load the next programme in Settings, or pick a session in Programme to repeat it.</p></div>';
     var s = e.s, t = topSet(s), redo = !!state.logs[s.id];
     return sampleBanner() + '<div data-focus="' + s.focus + '"><section class="hero">' +
       '<p class="when">' + (picked ? "Chosen session" : "Next session") + ", week " + e.week + " day " + e.day + (redo ? " (already logged)" : "") + "</p>" +
       "<h2>" + esc(t.ex.name) + "</h2>" +
       '<p class="top">' + t.count + " × " + t.set.reps + (t.set.weightKg != null ? " at <b>" + kg(t.set.weightKg) + " kg</b>" : "") + "</p>" +
       (t.ex.equipment === "barbell" && t.set.weightKg != null ? barHtml(t.set.weightKg) : "") +
-      '<button class="start" data-act="start" data-id="' + s.id + '">Start session</button></section>' +
+      '<button class="start" data-act="start" data-id="' + s.id + '">Start session</button></section>' + weightCard() +
       '<section class="sec"><h3>' + esc(s.name) + '</h3><ul class="plan">' + s.exercises.map(function (x) {
         return "<li><span>" + esc(x.name) + '</span><span class="sum">' + setSummary(x) + "</span></li>";
       }).join("") + "</ul></section></div>";
@@ -388,6 +467,7 @@
       '<p style="color:var(--dust);font-size:15px;margin-top:8px">A programme can set its own rest per exercise, which overrides these.</p>' +
       '<div class="field"><h3>Plates you own</h3><p>Total number of each size. The loading guide only suggests what these can build.</p>' +
       ALL_PLATES.map(function (p) { return '<div class="stepper pl"><span>' + p + ' kg</span><button data-act="plate" data-p="' + p + '" data-d="-2" aria-label="Fewer ' + p + ' kg plates">−</button><output>' + (state.settings.plateCounts[p] || 0) + '</output><button data-act="plate" data-p="' + p + '" data-d="2" aria-label="More ' + p + ' kg plates">+</button></div>'; }).join("") + "</div>" +
+      goalSettings() +
       '<div class="field"><h3>Rest timer sound</h3><p>Beeps and vibrates when rest ends.</p><button class="btn" data-act="sound">' + (state.settings.sound ? "Sound is on" : "Sound is off") + "</button></div>" +
       '<div class="field"><h3>Backup</h3><p>Your log is stored only on this phone. Save a backup file now and then.</p><button class="btn pri" data-act="backup">Save backup file</button><label class="btn">Restore from backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div>' +
       '<div class="field"><h3>App version ' + APP_VERSION + '</h3><p>If a change has not appeared, fetch the latest version. Needs a connection. Your log and settings are kept.</p><button class="btn" data-act="update">Get latest version</button></div>' +
@@ -459,6 +539,18 @@
       editing[f] = f === "reps" ? Math.max(0, v) : Math.max(0, Math.round(v * 100) / 100); drawSheet();
     }
     else if (act === "sh-cancel") $("sheet").hidden = true;
+    else if (act === "bw-open") openWeightSheet();
+    else if (act === "bw-save") {
+      var v = parseFloat($("bwInput").value);
+      if (!(v >= 40 && v <= 250)) { toast("Enter a weight between 40 and 250 kg"); return; }
+      state.weights[dayKey(new Date())] = Math.round(v * 10) / 10; $("sheet").hidden = true; save(); render(); toast("Weight saved");
+    }
+    else if (act === "bw-del") { if (confirm("Remove this weight entry?")) { delete state.weights[b.dataset.key]; save(); render(); } }
+    else if (act === "goal-save") {
+      var gk = parseFloat($("goalKg").value);
+      if ($("goalKg").value && !(gk >= 40 && gk <= 250)) { toast("Enter a target between 40 and 250 kg"); return; }
+      state.goal = { kg: gk || null, date: $("goalDate").value || null }; save(); render(); toast("Target saved");
+    }
     else if (act === "feel") completeSession(b.dataset.v);
     else if (act === "copy") {
       var text = summaryText();

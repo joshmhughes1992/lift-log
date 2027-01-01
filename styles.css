@@ -187,3 +187,18 @@ textarea{width:100%;min-height:120px;background:var(--mat);color:var(--chalk);bo
 .stepper.pl span{width:84px;font-weight:600}
 .stepper.pl output{font-size:30px;min-width:56px}
 .stepper.pl button{width:52px;height:46px}
+
+/* bodyweight */
+.bw{margin-top:18px;background:var(--mat);border-radius:12px;padding:14px}
+.bwh{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:6px}
+.bwh .btn{margin:0;white-space:nowrap}
+.bw h3{font-family:var(--num);font-weight:700;font-size:22px}
+.bwn{font-family:var(--num);font-weight:700;font-size:44px;line-height:1;font-variant-numeric:tabular-nums}
+.bwn small{font-size:18px;color:var(--dust);margin-left:2px}
+.bwn span{font-family:var(--txt);font-weight:500;font-size:14px;color:var(--dust)}
+.bw p{font-size:15px;color:var(--dust)}
+.bw .bwn{color:var(--chalk);font-size:44px}
+.bw .bww{color:var(--chalk);margin-top:8px;border-left:5px solid var(--p15);padding-left:10px}
+.link{color:var(--chalk);text-decoration:underline;font-size:15px;padding:8px 0}
+input.num{display:block;width:100%;background:var(--floor);color:var(--chalk);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:600 24px var(--txt);color-scheme:dark}
+.lab2{display:block;color:var(--dust);font-size:15px;margin-bottom:10px}
