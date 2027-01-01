@@ -1,6 +1,7 @@
 "use strict";
 (function () {
   var KEY = "liftlog.v1";
+  var APP_VERSION = 7;
   var LIMITS = { barbellMaxKg: 220, dumbbellMaxKgEach: 40, smallestPlateKg: 1.25 };
   var ALL_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
   var FOCUS_NAMES = { squat: "Squat", bench: "Bench press", deadlift: "Deadlift" };
@@ -389,6 +390,7 @@
       ALL_PLATES.map(function (p) { return '<div class="stepper pl"><span>' + p + ' kg</span><button data-act="plate" data-p="' + p + '" data-d="-2" aria-label="Fewer ' + p + ' kg plates">−</button><output>' + (state.settings.plateCounts[p] || 0) + '</output><button data-act="plate" data-p="' + p + '" data-d="2" aria-label="More ' + p + ' kg plates">+</button></div>'; }).join("") + "</div>" +
       '<div class="field"><h3>Rest timer sound</h3><p>Beeps and vibrates when rest ends.</p><button class="btn" data-act="sound">' + (state.settings.sound ? "Sound is on" : "Sound is off") + "</button></div>" +
       '<div class="field"><h3>Backup</h3><p>Your log is stored only on this phone. Save a backup file now and then.</p><button class="btn pri" data-act="backup">Save backup file</button><label class="btn">Restore from backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div>' +
+      '<div class="field"><h3>App version ' + APP_VERSION + '</h3><p>If a change has not appeared, fetch the latest version. Needs a connection. Your log and settings are kept.</p><button class="btn" data-act="update">Get latest version</button></div>' +
       '<div class="field"><h3>Start again</h3><p>Removes the programme and every logged session from this phone.</p><button class="btn danger" data-act="wipe">Delete everything</button></div>';
   }
 
@@ -476,6 +478,13 @@
       var pc = state.settings.plateCounts;
       pc[b.dataset.p] = Math.min(20, Math.max(0, (pc[b.dataset.p] || 0) + (+b.dataset.d)));
       save(); render();
+    }
+    else if (act === "update") {
+      if (!navigator.onLine) { toast("No connection. Try again with a signal."); return; }
+      toast("Fetching the latest version");
+      var wipe = window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : Promise.resolve();
+      var unreg = navigator.serviceWorker ? navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }) : Promise.resolve();
+      Promise.all([wipe, unreg]).catch(function () {}).then(function () { location.replace(location.pathname + "?v=" + Date.now()); });
     }
     else if (act === "sound") { state.settings.sound = !state.settings.sound; save(); render(); if (state.settings.sound) beep(); }
     else if (act === "import-paste") importText($("paste").value);
