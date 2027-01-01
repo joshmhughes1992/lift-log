@@ -76,6 +76,7 @@ Field rules:
 | `type` | `main` for the session's main lift, `accessory` for everything else. |
 | `equipment` | `barbell`, `dumbbell` or `bodyweight`. |
 | `lift` | Optional: `squat`, `bench` or `deadlift`. Marks a competition lift that is not the session's main lift, so History tracks it. |
+| `keepInShort` | Optional `true`: keeps an accessory in the "Short" version of a session. |
 | `restSec` | Optional rest after each set, in seconds. |
 | `kind` | `warmup` or `work`. Leave out for work sets. |
 | `count` | Optional. Repeats the same set that many times (1 to 20). |

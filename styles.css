@@ -202,3 +202,9 @@ textarea{width:100%;min-height:120px;background:var(--mat);color:var(--chalk);bo
 .link{color:var(--chalk);text-decoration:underline;font-size:15px;padding:8px 0}
 input.num{display:block;width:100%;background:var(--floor);color:var(--chalk);border:1px solid var(--rule);border-radius:8px;padding:10px 12px;font:600 24px var(--txt);color-scheme:dark}
 .lab2{display:block;color:var(--dust);font-size:15px;margin-bottom:10px}
+
+/* shorter sessions */
+.hero .tight{color:var(--dust);font-size:15px;margin:14px 0 6px}
+.alt{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.alt button{border:2px solid var(--rule);border-radius:10px;padding:10px 8px;font-weight:600}
+.alt button span{display:block;font-weight:500;font-size:14px;color:var(--dust)}

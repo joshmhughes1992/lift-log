@@ -1,7 +1,7 @@
 "use strict";
 (function () {
   var KEY = "liftlog.v1";
-  var APP_VERSION = 8;
+  var APP_VERSION = 9;
   var LIMITS = { barbellMaxKg: 220, dumbbellMaxKgEach: 40, smallestPlateKg: 1.25 };
   var ALL_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
   var FOCUS_NAMES = { squat: "Squat", bench: "Bench press", deadlift: "Deadlift" };
@@ -61,7 +61,7 @@
           var ex = {
             name: String(x.name || ""), type: x.type === "main" ? "main" : "accessory", equipment: x.equipment,
             restSec: typeof x.restSec === "number" && x.restSec > 0 ? Math.round(x.restSec) : null,
-            notes: x.notes ? String(x.notes) : "", sets: [],
+            notes: x.notes ? String(x.notes) : "", sets: [], keepInShort: !!x.keepInShort,
             lift: FOCUS_NAMES[x.lift] ? x.lift : (x.type === "main" && FOCUS_NAMES[s.focus] ? s.focus : null)
           };
           if (x.lift != null && !FOCUS_NAMES[x.lift]) errors.push(xn + ": lift must be squat, bench or deadlift.");
@@ -230,9 +230,36 @@
       }).join("") : "") + "</div>";
   }
 
+  // ---------- shorter sessions ----------
+  // "short": main lift, the other competition lift less one work set, and the grip hold.
+  // "main": the main lift only. Set positions never change, so logged sets stay matched.
+  var MODES = { full: "Full", short: "Short session", main: "Main lift only" };
+  function inMode(ses, mode, ei, si) {
+    var x = ses.exercises[ei];
+    if (!mode || mode === "full" || x.type === "main") return true;
+    if (mode === "main") return false;
+    if (x.keepInShort || x.name === "Rack hold") return true;   // name check covers programmes loaded before keepInShort
+    if (!x.lift) return false;
+    var work = [];
+    x.sets.forEach(function (t, i) { if (t.kind === "work") work.push(i); });
+    return work.length < 2 || si !== work[work.length - 1];
+  }
+  // Rough length: each set's rest plus about 40 seconds of lifting.
+  function minutes(ses, mode) {
+    var total = 0, last = 0;
+    ses.exercises.forEach(function (x, ei) {
+      x.sets.forEach(function (t, si) {
+        if (!inMode(ses, mode, ei, si)) return;
+        last = x.restSec || (x.type === "main" ? state.settings.restMain : state.settings.restAccessory);
+        total += last + 40;
+      });
+    });
+    return Math.round((total - last) / 300) * 5;
+  }
+
   // ---------- session actions ----------
-  function startSession(id) {
-    state.active = { sessionId: id, startedAt: Date.now(), sets: {}, rest: null };
+  function startSession(id, mode) {
+    state.active = { sessionId: id, mode: MODES[mode] ? mode : "full", startedAt: Date.now(), sets: {}, rest: null };
     picked = null; save(); keepAwake(); render(); window.scrollTo(0, 0);
   }
   function current(ei, si) {
@@ -246,7 +273,7 @@
     state.active.sets[k] = { weightKg: c.weightKg, reps: c.reps, done: true, at: Date.now() };
     var ses = findSession(state.active.sessionId).s;
     var remaining = 0;
-    ses.exercises.forEach(function (x, a) { x.sets.forEach(function (t, b) { if (!(state.active.sets[a + "-" + b] || {}).done) remaining++; }); });
+    ses.exercises.forEach(function (x, a) { x.sets.forEach(function (t, b) { if (inMode(ses, state.active.mode, a, b) && !(state.active.sets[a + "-" + b] || {}).done) remaining++; }); });
     if (remaining) {
       var secs = c.ex.restSec || (c.ex.type === "main" ? state.settings.restMain : state.settings.restAccessory);
       state.active.rest = { endsAt: Date.now() + secs * 1000, total: secs, after: c.ex.name, rung: false };
@@ -255,7 +282,7 @@
   }
   function finishSession() {
     var a = state.active, ses = findSession(a.sessionId).s, total = 0, done = 0;
-    ses.exercises.forEach(function (x, ei) { x.sets.forEach(function (t, si) { total++; if ((a.sets[ei + "-" + si] || {}).done) done++; }); });
+    ses.exercises.forEach(function (x, ei) { x.sets.forEach(function (t, si) { if (!inMode(ses, a.mode, ei, si)) return; total++; if ((a.sets[ei + "-" + si] || {}).done) done++; }); });
     if (done < total && !confirm("Finish with " + (total - done) + " of " + total + " sets not ticked?")) return;
     var sh = $("sheet"); sh.hidden = false; editing = null;
     sh.innerHTML = '<div class="panel" role="dialog" aria-label="How did the session feel"><h3>How did that feel?</h3><p class="lab">Saved with the session, so the plan can be adjusted.</p>' +
@@ -264,7 +291,7 @@
   }
   function completeSession(feel) {
     var a = state.active;
-    state.logs[a.sessionId] = { startedAt: a.startedAt, finishedAt: Date.now(), sets: a.sets, feel: feel };
+    state.logs[a.sessionId] = { startedAt: a.startedAt, finishedAt: Date.now(), sets: a.sets, feel: feel, mode: a.mode || "full" };
     state.active = null; save(); releaseAwake(); $("sheet").hidden = true;
     tab = "history"; render(); window.scrollTo(0, 0); toast("Session saved");
   }
@@ -275,16 +302,18 @@
     ids.forEach(function (id) {
       var e = findSession(id), log = state.logs[id]; if (!e) return;
       out.push("");
-      out.push("Week " + e.week + ", " + e.s.name + ", " + new Date(log.finishedAt).toLocaleDateString("en-GB") + ", " + Math.round((log.finishedAt - log.startedAt) / 60000) + " min, felt: " + (FEEL[log.feel] || "not rated"));
+      out.push("Week " + e.week + ", " + e.s.name + ", " + new Date(log.finishedAt).toLocaleDateString("en-GB") + ", " + Math.round((log.finishedAt - log.startedAt) / 60000) + " min, felt: " + (FEEL[log.feel] || "not rated") + (log.mode && log.mode !== "full" ? ", " + MODES[log.mode].toLowerCase() : ""));
       e.s.exercises.forEach(function (x, ei) {
-        var done = [], missed = 0, changed = false;
+        var done = [], missed = 0, changed = false, left = 0;
         x.sets.forEach(function (t, si) {
+          if (!inMode(e.s, log.mode, ei, si)) { left++; return; }
           var r = log.sets[ei + "-" + si];
           if (!r || !r.done) { missed++; return; }
           if (r.weightKg !== t.weightKg || r.reps !== t.reps) changed = true;
           done.push((r.weightKg != null ? kg(r.weightKg) + "x" : "") + r.reps);
         });
-        out.push("- " + x.name + ": " + (done.join(", ") || "none done") + (missed ? " (" + missed + " sets not done)" : "") + (changed ? " (differs from plan)" : ""));
+        if (left === x.sets.length) { out.push("- " + x.name + ": left out"); return; }
+        out.push("- " + x.name + ": " + (done.join(", ") || "none done") + (left ? " (" + left + " left out)" : "") + (missed ? " (" + missed + " sets not done)" : "") + (changed ? " (differs from plan)" : ""));
       });
     });
     var w = weighIns().slice(-14);
@@ -354,7 +383,7 @@
     if (a && !ses) { state.active = a = null; save(); }
     document.body.dataset.focus = a ? ses.s.focus : "";
     $("top").innerHTML = '<div class="topin">' + (a
-      ? '<div class="clock"><small>' + esc(ses.s.name) + '</small><span id="sessionClock">0:00</span></div><button class="btn-finish" data-act="finish">Finish session</button>'
+      ? '<div class="clock"><small>' + esc(ses.s.name) + (a.mode && a.mode !== "full" ? ", " + MODES[a.mode].toLowerCase() : "") + '</small><span id="sessionClock">0:00</span></div><button class="btn-finish" data-act="finish">Finish session</button>'
       : "<h1>Lift Log</h1>") + "</div>";
     var tabs = [["today", a ? "Session" : "Today"], ["programme", "Programme"], ["history", "History"], ["settings", "Settings"]];
     $("nav").innerHTML = '<div class="in">' + tabs.map(function (t) {
@@ -378,7 +407,10 @@
       "<h2>" + esc(t.ex.name) + "</h2>" +
       '<p class="top">' + t.count + " × " + t.set.reps + (t.set.weightKg != null ? " at <b>" + kg(t.set.weightKg) + " kg</b>" : "") + "</p>" +
       (t.ex.equipment === "barbell" && t.set.weightKg != null ? barHtml(t.set.weightKg) : "") +
-      '<button class="start" data-act="start" data-id="' + s.id + '">Start session</button></section>' + weightCard() +
+      '<button class="start" data-act="start" data-id="' + s.id + '">Start session</button>' +
+      '<p class="tight">Short of time?</p><div class="alt">' + ["short", "main"].map(function (m) {
+        return '<button data-act="start" data-id="' + s.id + '" data-mode="' + m + '">' + (m === "short" ? "Short" : "Main lift only") + "<span>about " + minutes(s, m) + " min</span></button>";
+      }).join("") + "</div></section>" + weightCard() +
       '<section class="sec"><h3>' + esc(s.name) + '</h3><ul class="plan">' + s.exercises.map(function (x) {
         return "<li><span>" + esc(x.name) + '</span><span class="sum">' + setSummary(x) + "</span></li>";
       }).join("") + "</ul></section></div>";
@@ -388,7 +420,9 @@
     var a = state.active, nextFound = false;
     var html = e.s.exercises.map(function (x, ei) {
       var nextLoad = null, warm = 0, work = 0;
+      if (!x.sets.some(function (t, si) { return inMode(e.s, a.mode, ei, si); })) return "";
       var rows = x.sets.map(function (t, si) {
+        if (!inMode(e.s, a.mode, ei, si)) return "";
         var c = current(ei, si), isNext = !c.done && !nextFound;
         if (isNext) nextFound = true;
         if (!c.done && nextLoad === null) nextLoad = c.weightKg;
@@ -433,7 +467,7 @@
         if (lift && t.kind === "work" && r.weightKg != null && (!bests[lift] || r.weightKg > bests[lift].weightKg)) bests[lift] = { weightKg: r.weightKg, reps: r.reps };
       });
     });
-    return { e: e, vol: vol, done: done, bests: bests, feel: log.feel, mins: Math.round((log.finishedAt - log.startedAt) / 60000) };
+    return { e: e, vol: vol, done: done, bests: bests, feel: log.feel, mode: log.mode, mins: Math.round((log.finishedAt - log.startedAt) / 60000) };
   }
 
   function viewHistory() {
@@ -450,7 +484,7 @@
     return '<section class="sec"><h3>Latest heaviest set</h3><div class="lifts">' + tiles + '</div></section><section class="sec"><h3>Sessions</h3><p style="margin-bottom:6px"><button class="btn" data-act="copy">Copy summary to share</button></p>' + stats.map(function (s, i) {
       var d = new Date(state.logs[ids[i]].finishedAt);
       return '<div class="row" data-focus="' + s.e.s.focus + '"><span class="ti"><b>' + esc(s.e.s.name) + "</b><span>Week " + s.e.week + ", " +
-        d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + (s.feel ? ", " + FEEL[s.feel].toLowerCase() : "") + '</span></span><span class="st">' + s.mins + " min<br>" + s.done + " sets<br>" + Math.round(s.vol).toLocaleString("en-GB") + " kg</span></div>";
+        d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) + (s.feel ? ", " + FEEL[s.feel].toLowerCase() : "") + (s.mode && s.mode !== "full" ? ", " + MODES[s.mode].toLowerCase() : "") + '</span></span><span class="st">' + s.mins + " min<br>" + s.done + " sets<br>" + Math.round(s.vol).toLocaleString("en-GB") + " kg</span></div>";
     }).join("") + "</section>";
   }
 
@@ -520,7 +554,7 @@
     var b = ev.target.closest("[data-tab],[data-act]"); if (!b) return;
     if (b.dataset.tab) { tab = b.dataset.tab; importMsg = null; render(); window.scrollTo(0, 0); return; }
     var act = b.dataset.act, a = state.active, ei = +b.dataset.e, si = +b.dataset.s;
-    if (act === "start") startSession(b.dataset.id);
+    if (act === "start") startSession(b.dataset.id, b.dataset.mode);
     else if (act === "pick") {
       if (a) { toast("Finish the current session first"); return; }
       picked = b.dataset.id; tab = "today"; render(); window.scrollTo(0, 0);
