@@ -2,6 +2,7 @@
 (function () {
   var KEY = "liftlog.v1";
   var LIMITS = { barbellMaxKg: 220, dumbbellMaxKgEach: 40, smallestPlateKg: 1.25 };
+  var ALL_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
   var FOCUS_NAMES = { squat: "Squat", bench: "Bench press", deadlift: "Deadlift" };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -14,14 +15,14 @@
   function defaults() {
     return {
       programme: null, isSample: false, logs: {}, active: null,
-      settings: { restMain: 180, restAccessory: 90, sound: true, plates: [25, 20, 15, 10, 5, 2.5, 1.25] }
+      settings: { restMain: 180, restAccessory: 90, sound: true, plates: [20, 15, 10, 5, 2.5, 1.25], platesSet: 2 }
     };
   }
   function load() {
     var s = defaults();
     try {
       var raw = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (raw) { for (var k in raw) s[k] = raw[k]; s.settings = Object.assign(defaults().settings, raw.settings || {}); }
+      if (raw) { for (var k in raw) s[k] = raw[k]; s.settings = Object.assign(defaults().settings, raw.settings || {}); if ((raw.settings || {}).platesSet !== 2) { s.settings.plates = defaults().settings.plates; s.settings.platesSet = 2; } }
     } catch (e) { /* start fresh if storage is unreadable */ }
     var builtin = window.BUILTIN_PROGRAMME || window.SAMPLE_PROGRAMME;
     if (!s.programme && builtin) {
@@ -370,6 +371,8 @@
       stepperHtml("restMain", "Rest after main lift sets", state.settings.restMain) +
       stepperHtml("restAccessory", "Rest after accessory sets", state.settings.restAccessory) +
       '<p style="color:var(--dust);font-size:15px;margin-top:8px">A programme can set its own rest per exercise, which overrides these.</p>' +
+      '<div class="field"><h3>Plates you own</h3><p>The bar drawing and the "each side" guide only use the sizes switched on here.</p>' +
+      ALL_PLATES.map(function (p) { var on = state.settings.plates.indexOf(p) >= 0; return '<button class="btn plt' + (on ? " on" : "") + '" data-act="plate" data-p="' + p + '" aria-pressed="' + on + '">' + p + " kg</button>"; }).join("") + "</div>" +
       '<div class="field"><h3>Rest timer sound</h3><p>Beeps and vibrates when rest ends.</p><button class="btn" data-act="sound">' + (state.settings.sound ? "Sound is on" : "Sound is off") + "</button></div>" +
       '<div class="field"><h3>Backup</h3><p>Your log is stored only on this phone. Save a backup file now and then.</p><button class="btn pri" data-act="backup">Save backup file</button><label class="btn">Restore from backup<input type="file" id="restore" accept=".json,application/json" hidden></label></div>' +
       '<div class="field"><h3>Start again</h3><p>Removes the programme and every logged session from this phone.</p><button class="btn danger" data-act="wipe">Delete everything</button></div>';
@@ -454,6 +457,11 @@
     }
     else if (act === "rest-set") {
       var key = b.dataset.key; state.settings[key] = Math.min(600, Math.max(15, state.settings[key] + (+b.dataset.d))); save(); render();
+    }
+    else if (act === "plate") {
+      var pv = parseFloat(b.dataset.p), have = state.settings.plates;
+      state.settings.plates = ALL_PLATES.filter(function (x) { return x === pv ? have.indexOf(x) < 0 : have.indexOf(x) >= 0; });
+      save(); render();
     }
     else if (act === "sound") { state.settings.sound = !state.settings.sound; save(); render(); if (state.settings.sound) beep(); }
     else if (act === "import-paste") importText($("paste").value);
