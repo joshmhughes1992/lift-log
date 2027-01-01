@@ -1,7 +1,7 @@
 "use strict";
 (function () {
   var KEY = "liftlog.v1";
-  var APP_VERSION = 9;
+  var APP_VERSION = 10;
   var LIMITS = { barbellMaxKg: 220, dumbbellMaxKgEach: 40, smallestPlateKg: 1.25 };
   var ALL_PLATES = [25, 20, 15, 10, 5, 2.5, 1.25];
   var FOCUS_NAMES = { squat: "Squat", bench: "Bench press", deadlift: "Deadlift" };
@@ -244,13 +244,20 @@
     x.sets.forEach(function (t, i) { if (t.kind === "work") work.push(i); });
     return work.length < 2 || si !== work[work.length - 1];
   }
+  // Light warm-ups get a short rest. The last warm-up before the work sets keeps the full rest.
+  var WARMUP_REST = 90;
+  function restAfter(ses, ei, si) {
+    var x = ses.exercises[ei], next = x.sets[si + 1];
+    var full = x.restSec || (x.type === "main" ? state.settings.restMain : state.settings.restAccessory);
+    return x.sets[si].kind === "warmup" && next && next.kind === "warmup" ? Math.min(full, WARMUP_REST) : full;
+  }
   // Rough length: each set's rest plus about 40 seconds of lifting.
   function minutes(ses, mode) {
     var total = 0, last = 0;
     ses.exercises.forEach(function (x, ei) {
       x.sets.forEach(function (t, si) {
         if (!inMode(ses, mode, ei, si)) return;
-        last = x.restSec || (x.type === "main" ? state.settings.restMain : state.settings.restAccessory);
+        last = restAfter(ses, ei, si);
         total += last + 40;
       });
     });
@@ -275,7 +282,7 @@
     var remaining = 0;
     ses.exercises.forEach(function (x, a) { x.sets.forEach(function (t, b) { if (inMode(ses, state.active.mode, a, b) && !(state.active.sets[a + "-" + b] || {}).done) remaining++; }); });
     if (remaining) {
-      var secs = c.ex.restSec || (c.ex.type === "main" ? state.settings.restMain : state.settings.restAccessory);
+      var secs = restAfter(ses, ei, si);
       state.active.rest = { endsAt: Date.now() + secs * 1000, total: secs, after: c.ex.name, rung: false };
     } else { state.active.rest = null; toast("All sets done. Tap Finish to save."); }
     save(); render();
@@ -498,7 +505,7 @@
       '<button class="btn pri" data-act="import-paste">Load pasted programme</button><label class="btn">Choose a file<input type="file" id="file" accept=".json,application/json" hidden></label></div>' +
       stepperHtml("restMain", "Rest after main lift sets", state.settings.restMain) +
       stepperHtml("restAccessory", "Rest after accessory sets", state.settings.restAccessory) +
-      '<p style="color:var(--dust);font-size:15px;margin-top:8px">A programme can set its own rest per exercise, which overrides these.</p>' +
+      '<p style="color:var(--dust);font-size:15px;margin-top:8px">A programme can set its own rest per exercise, which overrides these. Warm-ups rest for 90 seconds, except the last one before your work sets.</p>' +
       '<div class="field"><h3>Plates you own</h3><p>Total number of each size. The loading guide only suggests what these can build.</p>' +
       ALL_PLATES.map(function (p) { return '<div class="stepper pl"><span>' + p + ' kg</span><button data-act="plate" data-p="' + p + '" data-d="-2" aria-label="Fewer ' + p + ' kg plates">−</button><output>' + (state.settings.plateCounts[p] || 0) + '</output><button data-act="plate" data-p="' + p + '" data-d="2" aria-label="More ' + p + ' kg plates">+</button></div>'; }).join("") + "</div>" +
       goalSettings() +

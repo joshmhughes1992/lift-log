@@ -77,7 +77,7 @@ Field rules:
 | `equipment` | `barbell`, `dumbbell` or `bodyweight`. |
 | `lift` | Optional: `squat`, `bench` or `deadlift`. Marks a competition lift that is not the session's main lift, so History tracks it. |
 | `keepInShort` | Optional `true`: keeps an accessory in the "Short" version of a session. |
-| `restSec` | Optional rest after each set, in seconds. |
+| `restSec` | Optional rest after each set, in seconds. Warm-ups rest at most 90 seconds, except the last one before the work sets. |
 | `kind` | `warmup` or `work`. Leave out for work sets. |
 | `count` | Optional. Repeats the same set that many times (1 to 20). |
 | `reps` | Whole number above 0. |
